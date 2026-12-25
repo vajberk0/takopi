@@ -245,7 +245,10 @@ def translate_pi_event(
             return out
 
         case pi_schema.MessageUpdate(assistantMessageEvent=event_data):
-            if isinstance(event_data, dict) and event_data.get("type") == "thinking_end":
+            if (
+                isinstance(event_data, dict)
+                and event_data.get("type") == "thinking_end"
+            ):
                 thinking = event_data.get("content")
                 if isinstance(thinking, str) and thinking.strip():
                     state.note_seq += 1

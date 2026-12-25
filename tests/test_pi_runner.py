@@ -355,14 +355,17 @@ def test_session_path_prefers_run_base_dir(tmp_path: Path) -> None:
 
 
 def test_translate_thinking_fixture() -> None:
-    state = PiStreamState(resume=ResumeToken(engine=ENGINE, value="session.jsonl"),
-                          allow_id_promotion=True)
+    state = PiStreamState(
+        resume=ResumeToken(engine=ENGINE, value="session.jsonl"),
+        allow_id_promotion=True,
+    )
     events: list = []
     for event in _load_fixture("pi_stream_thinking.jsonl"):
         events.extend(translate_pi_event(event, title="pi", meta=None, state=state))
 
     note_events = [
-        evt for evt in events
+        evt
+        for evt in events
         if isinstance(evt, ActionEvent) and evt.action.kind == "note"
     ]
     assert len(note_events) == 1
