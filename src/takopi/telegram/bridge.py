@@ -104,8 +104,10 @@ class TelegramPresenter:
         parts = self._formatter.render_final_parts(
             state, elapsed_s=elapsed_s, status=status, answer=answer
         )
-        rich_parts: MarkdownParts | None = None
         if self._message_overflow == "split":
+            # Rich messages allow 32768 characters, so an answer that needs
+            # several regular messages can still go out as a single rich one.
+            rich_parts = parts
             payloads = prepare_telegram_multi(parts, max_body_chars=MAX_BODY_CHARS)
             text, entities = payloads[0]
             extra = {"entities": entities, "reply_markup": CLEAR_MARKUP}
@@ -137,9 +139,7 @@ class TelegramPresenter:
         # regular message instead of dropping the answer.
         return RenderedMessage(text=text, extra=extra)
 
-    def _rich_payload(self, parts: MarkdownParts | None) -> dict[str, object] | None:
-        if parts is None:
-            return None
+    def _rich_payload(self, parts: MarkdownParts) -> dict[str, object] | None:
         raw_md = assemble_markdown_parts(parts)
         return build_input_rich_message(raw_md, self._rich_messages)
 
@@ -265,9 +265,12 @@ class TelegramTransport:
                 disable_notification=not notify,
             )
             sent = attempt.message
-            if attempt.outcome == "unknown":
+            if sent is not None:
+                # The rich message holds the whole answer.
+                followups = []
+            elif attempt.outcome == "unknown":
+                # It may have arrived, but a duplicate beats a lost answer.
                 logger.warning("telegram.rich_message.send_unknown", chat_id=chat_id)
-                return None
         if sent is None:
             sent = await self._bot.send_message(
                 chat_id=chat_id,
@@ -322,9 +325,11 @@ class TelegramTransport:
                 reply_markup=reply_markup,
             )
             edited = attempt.message
-            if attempt.outcome == "unknown":
+            if edited is not None:
+                # The rich message holds the whole answer.
+                followups = []
+            elif attempt.outcome == "unknown":
                 logger.warning("telegram.rich_message.edit_unknown", chat_id=chat_id)
-                return ref
         if edited is None:
             edited = await self._bot.edit_message_text(
                 chat_id=chat_id,

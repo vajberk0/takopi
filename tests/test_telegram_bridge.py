@@ -419,17 +419,46 @@ def test_telegram_presenter_rich_keeps_regular_rendering() -> None:
     assert rendered.extra["entities"] == plain.extra["entities"]
 
 
-def test_telegram_presenter_rich_skipped_when_splitting() -> None:
+def _rich_split_final() -> RenderedMessage:
     presenter = TelegramPresenter(rich_messages="auto", message_overflow="split")
-    rendered = presenter.render_final(
+    return presenter.render_final(
         ProgressTracker(engine="codex").snapshot(),
         elapsed_s=0.0,
         status="done",
-        answer=RICH_TABLE_ANSWER + "x" * (MAX_BODY_CHARS + 10),
+        answer=RICH_TABLE_ANSWER + "\n" + "x" * (MAX_BODY_CHARS + 10) + "END",
     )
 
+
+def test_telegram_presenter_rich_holds_whole_answer_when_splitting() -> None:
+    rendered = _rich_split_final()
+
     assert rendered.extra.get("followups")
-    assert "rich_message" not in rendered.extra
+    html = rendered.extra["rich_message"]["html"]
+    assert "<table bordered striped compact>" in html
+    assert "xEND" in html
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("supported", [True, False])
+async def test_telegram_transport_split_followups_only_without_rich(
+    supported: bool,
+) -> None:
+    message = _rich_split_final()
+    followups = len(message.extra["followups"])
+
+    bot = FakeBot()
+    bot.rich_supported = supported
+    assert await TelegramTransport(bot).send(channel_id=123, message=message)
+    assert len(bot.rich_calls) == 1
+    assert len(bot.send_calls) == (0 if supported else 1 + followups)
+
+    bot = FakeBot()
+    bot.rich_supported = supported
+    ref = MessageRef(channel_id=123, message_id=42)
+    assert await TelegramTransport(bot).edit(ref=ref, message=message)
+    assert len(bot.rich_edit_calls) == 1
+    assert len(bot.edit_calls) == (0 if supported else 1)
+    assert len(bot.send_calls) == (0 if supported else followups)
 
 
 def test_telegram_presenter_rich_uses_trimmed_body() -> None:
@@ -488,7 +517,7 @@ async def test_telegram_transport_edit_falls_back_when_rich_rejected() -> None:
 
 
 @pytest.mark.anyio
-async def test_telegram_transport_edit_does_not_duplicate_unknown_attempt() -> None:
+async def test_telegram_transport_edit_falls_back_after_unknown_attempt() -> None:
     bot = FakeBot()
     bot.rich_unknown = True
     transport = TelegramTransport(bot)
@@ -496,9 +525,9 @@ async def test_telegram_transport_edit_does_not_duplicate_unknown_attempt() -> N
 
     edited = await transport.edit(ref=ref, message=_rich_final())
 
-    assert edited == ref
+    assert edited is not None
     assert len(bot.rich_edit_calls) == 1
-    assert not bot.edit_calls
+    assert len(bot.edit_calls) == 1
 
 
 @pytest.mark.anyio
@@ -518,16 +547,16 @@ async def test_telegram_transport_send_falls_back_when_rich_rejected() -> None:
 
 
 @pytest.mark.anyio
-async def test_telegram_transport_send_does_not_duplicate_unknown_attempt() -> None:
+async def test_telegram_transport_send_falls_back_after_unknown_attempt() -> None:
     bot = FakeBot()
     bot.rich_unknown = True
     transport = TelegramTransport(bot)
 
     sent = await transport.send(channel_id=123, message=_rich_final())
 
-    assert sent is None
+    assert sent is not None
     assert len(bot.rich_calls) == 1
-    assert not bot.send_calls
+    assert len(bot.send_calls) == 1
 
 
 @pytest.mark.anyio

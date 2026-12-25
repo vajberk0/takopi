@@ -199,18 +199,19 @@ Rich Markdown renders tables natively. It is off by default:
     ```
 
 - **`off`** (default): regular messages only.
-- **`auto`**: rich markdown when the final answer contains a GFM table
-  (`| col |` + `|---|`) or a level-2+ heading in a long answer. Fenced code
-  blocks are not scanned, so a `## ` inside a shell snippet does not count.
+- **`auto`**: rich message when the final answer contains a GFM table
+  (`| col |` + `|---|`).
 - **`always`**: every final answer goes out as rich markdown.
 
 Only final answers are affected; progress updates stay on regular messages.
 
-Every rich call carries the regular rendering alongside it. If the payload is
-rejected — an older Bot API server, or the documented limits (32768 characters,
-500 blocks, 20 table columns) — takopi retries with the regular message, so
-enabling this cannot drop an answer. Answers that need `message_overflow =
-"split"` also stay on the regular path.
+Every rich call carries the regular rendering alongside it. Answers over the
+documented limits (32768 characters, 500 blocks, 20 table columns) use the
+regular message. If a rich call is rejected or fails, takopi sends the regular
+message instead; after a network error this can rarely produce a duplicate.
+
+With `message_overflow = "split"`, a rich answer is sent as one message, and
+split only if takopi falls back to regular messages.
 
 Requires a Telegram client recent enough to render rich messages.
 
